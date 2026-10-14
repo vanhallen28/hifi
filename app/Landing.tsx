@@ -93,6 +93,16 @@ export default function Landing({ content: initialContent }: { content: Content 
   }, [slides.length, extra.heroInterval]);
   useEffect(() => { if (slide >= slides.length) setSlide(0); }, [slides.length, slide]);
 
+  // Catat kunjungan sekali per sesi browser (untuk angka nyata di dashboard)
+  useEffect(() => {
+    try {
+      if (typeof window === "undefined") return;
+      if (sessionStorage.getItem("hifi_visited")) return;
+      sessionStorage.setItem("hifi_visited", "1");
+      createClient().from("events").insert({ type: "visit", path: window.location.pathname }).then(() => {}, () => {});
+    } catch { /* abaikan */ }
+  }, []);
+
   // Form pendaftaran / cek coverage (Point 3)
   const [formOpen, setFormOpen] = useState(false);
   const [sent, setSent] = useState(false);
@@ -129,6 +139,11 @@ export default function Landing({ content: initialContent }: { content: Content 
       const w = window as unknown as { gtag?: (...a: unknown[]) => void; fbq?: (...a: unknown[]) => void };
       if (w.gtag) w.gtag("event", "generate_lead", { method: "whatsapp", source });
       if (w.fbq) w.fbq("track", "Lead", { source });
+    } catch { /* abaikan */ }
+    // Catat klik WhatsApp ke Supabase (untuk angka nyata di dashboard) — fire-and-forget
+    try {
+      const path = typeof window !== "undefined" ? window.location.pathname : "/";
+      createClient().from("events").insert({ type: "wa_click", source, path }).then(() => {}, () => {});
     } catch { /* abaikan */ }
   };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { Content, Pkg, Extra } from "@/lib/types";
@@ -139,6 +139,62 @@ export default function AdminApp({ initial, email }: { initial: Content; email: 
   };
   useEffect(() => { if (panel === "leads") loadLeads(); /* eslint-disable-next-line */ }, [panel]);
 
+  // ===== Analitik dashboard (angka nyata + rentang tanggal) =====
+  const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d; };
+  const [range, setRange] = useState<{ from: string; to: string }>({ from: fmt(daysAgo(29)), to: fmt(new Date()) });
+  const [stats, setStats] = useState<{ visits: number; wa: number; leads: number }>({ visits: 0, wa: 0, leads: 0 });
+  const [daily, setDaily] = useState<{ date: string; v: number; w: number }[]>([]);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const statsReq = useRef(0);
+  const setPreset = (n: number) => setRange({ from: fmt(daysAgo(n - 1)), to: fmt(new Date()) });
+
+  const loadStats = async () => {
+    const reqId = ++statsReq.current;
+    setStatsLoading(true);
+    try {
+      const sb = createClient();
+      const fromISO = new Date(range.from + "T00:00:00").toISOString();
+      const toISO = new Date(range.to + "T23:59:59.999").toISOString();
+      const [evRes, leadRes] = await Promise.all([
+        sb.from("events").select("created_at,type").gte("created_at", fromISO).lte("created_at", toISO).order("created_at").limit(50000),
+        sb.from("leads").select("id", { count: "exact", head: true }).gte("created_at", fromISO).lte("created_at", toISO),
+      ]);
+      if (reqId !== statsReq.current) return; // balapan request: abaikan hasil lama
+      const evs = (evRes.data as { created_at: string; type: string }[]) || [];
+      const byDay: Record<string, { v: number; w: number }> = {};
+      const d0 = new Date(range.from + "T00:00:00"), d1 = new Date(range.to + "T00:00:00");
+      for (let d = new Date(d0); d <= d1; d.setDate(d.getDate() + 1)) byDay[fmt(d)] = { v: 0, w: 0 };
+      let visits = 0, wa = 0;
+      for (const e of evs) {
+        const key = (e.created_at || "").slice(0, 10);
+        if (!byDay[key]) byDay[key] = { v: 0, w: 0 };
+        if (e.type === "visit") { visits++; byDay[key].v++; }
+        else if (e.type === "wa_click") { wa++; byDay[key].w++; }
+      }
+      setStats({ visits, wa, leads: leadRes.count || 0 });
+      setDaily(Object.keys(byDay).sort().map((date) => ({ date, v: byDay[date].v, w: byDay[date].w })));
+    } catch { if (reqId === statsReq.current) { setStats({ visits: 0, wa: 0, leads: 0 }); setDaily([]); } }
+    if (reqId === statsReq.current) setStatsLoading(false);
+  };
+
+  // muat saat buka Ringkasan / ganti rentang
+  useEffect(() => { if (panel === "home") loadStats(); /* eslint-disable-next-line */ }, [panel, range.from, range.to]);
+  // realtime: event baru → segarkan (debounce 1,5 dtk)
+  useEffect(() => {
+    if (panel !== "home") return;
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const sb = createClient();
+    const ch = sb.channel("admin-events")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "events" }, () => {
+        if (t) clearTimeout(t);
+        t = setTimeout(() => { loadStats(); }, 1500);
+      })
+      .subscribe();
+    return () => { if (t) clearTimeout(t); try { sb.removeChannel(ch); } catch { /* abaikan */ } };
+    /* eslint-disable-next-line */
+  }, [panel, range.from, range.to]);
+
   const publish = async () => {
     setSaving(true);
     const supabase = createClient();
@@ -219,15 +275,59 @@ export default function AdminApp({ initial, email }: { initial: Content; email: 
             {/* HOME */}
             {panel === "home" && (
               <div className="panel active">
+                {/* Kontrol rentang tanggal (kalender) */}
+                <div className="range-bar">
+                  <div className="range-presets">
+                    <button className="rp" onClick={() => setPreset(1)}>Hari ini</button>
+                    <button className="rp" onClick={() => setPreset(7)}>7 hari</button>
+                    <button className="rp" onClick={() => setPreset(30)}>30 hari</button>
+                    <button className="rp" onClick={() => setPreset(90)}>90 hari</button>
+                  </div>
+                  <div className="range-dates">
+                    <input type="date" value={range.from} max={range.to} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
+                    <span className="arrow">→</span>
+                    <input type="date" value={range.to} min={range.from} max={fmt(new Date())} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
+                    <button className="btn btn-soft" onClick={loadStats} disabled={statsLoading}>{statsLoading ? "Memuat…" : "⟳ Segarkan"}</button>
+                  </div>
+                </div>
+
                 <div className="stat-grid">
-                  <div className="stat-card"><div className="ic"><IcEye /></div><b>3.240</b><span>kunjungan (30 hari)*</span></div>
-                  <div className="stat-card"><div className="ic"><IcWA /></div><b>412</b><span>klik WhatsApp*</span></div>
+                  <div className="stat-card"><div className="ic"><IcEye /></div><b>{statsLoading ? "…" : stats.visits.toLocaleString("id-ID")}</b><span>kunjungan</span></div>
+                  <div className="stat-card"><div className="ic"><IcWA /></div><b>{statsLoading ? "…" : stats.wa.toLocaleString("id-ID")}</b><span>klik WhatsApp</span></div>
+                  <div className="stat-card"><div className="ic"><IcUsers /></div><b>{statsLoading ? "…" : stats.leads.toLocaleString("id-ID")}</b><span>pendaftar (form)</span></div>
                   <div className="stat-card"><div className="ic"><IcTag /></div><b>{pkgs.length}</b><span>paket aktif</span></div>
                   <div className="stat-card"><div className="ic"><IcGrid /></div><b>{extra.coverage.cities.length}</b><span>kota coverage</span></div>
                 </div>
+
+                {/* Grafik tren harian */}
+                <div className="box" style={{ marginBottom: "24px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px", flexWrap: "wrap", gap: "8px" }}>
+                    <h2 style={{ margin: 0 }}>Tren harian</h2>
+                    <div className="chart-legend"><span className="lg v">Kunjungan</span><span className="lg w">Klik WA</span></div>
+                  </div>
+                  <div className="hint">Rentang {range.from} s/d {range.to}. Diperbarui otomatis saat ada aktivitas baru.</div>
+                  {daily.length === 0 || daily.every((d) => d.v === 0 && d.w === 0) ? (
+                    <p style={{ color: "#8a8290", padding: "18px 0", margin: 0 }}>Belum ada data pada rentang ini. Angka muncul saat ada kunjungan / klik WhatsApp. Pastikan tabel <b>events</b> sudah dibuat (lihat SQL yang disertakan).</p>
+                  ) : (() => {
+                    const max = Math.max(1, ...daily.map((x) => Math.max(x.v, x.w)));
+                    return (
+                      <div className="chart">
+                        {daily.map((d) => (
+                          <div className="col" key={d.date} title={`${d.date}\nKunjungan: ${d.v}\nKlik WA: ${d.w}`}>
+                            <div className="bars">
+                              <i className="bar v" style={{ height: Math.round((d.v / max) * 100) + "%" }}></i>
+                              <i className="bar w" style={{ height: Math.round((d.w / max) * 100) + "%" }}></i>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+
                 <div className="banner">
                   <IcInfo />
-                  Semua konten landing kini bisa diedit: Hero, Paket, Konten Halaman, Coverage, Footer &amp; Pengaturan. Ubah lalu klik <b>Publish</b> — situs langsung ikut berubah. *statistik dashboard masih contoh.
+                  Angka <b>kunjungan</b>, <b>klik WhatsApp</b> &amp; <b>pendaftar</b> kini nyata — dihitung dari aktivitas pengunjung sesuai rentang tanggal. Pakai kalender di atas untuk menarik data ke belakang. Semua konten landing tetap bisa diedit lalu klik <b>Publish</b>.
                 </div>
                 <div className="quick">
                   <a onClick={() => setPanel("hero")}><div className="ic"><IcImage /></div><div><b>Edit Hero</b><p>Headline, subjudul, badge, tombol &amp; trust chips.</p></div></a>

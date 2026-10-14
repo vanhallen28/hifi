@@ -149,3 +149,24 @@ a{color:inherit;text-decoration:none}
 .leads-tbl tbody tr:hover,.leads-tbl tr:hover{background:#faf6f2}
 .leads-tbl a{color:#0C7A50;font-weight:600;text-decoration:none}
 .leads-tbl .btn-danger{padding:6px 12px;font-size:.82rem}
+
+/* ===== Dashboard analytics (rentang tanggal + grafik) ===== */
+.range-bar{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:20px}
+.range-presets{display:flex;gap:8px;flex-wrap:wrap}
+.rp{background:#fff;border:1.5px solid var(--line,#efe4dc);border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;font-size:.85rem;color:var(--char,#26202e);cursor:pointer;transition:.15s}
+.rp:hover{border-color:var(--mag);color:var(--mag)}
+.range-dates{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.range-dates input[type=date]{border:1.5px solid var(--line,#efe4dc);border-radius:12px;padding:9px 12px;font:inherit;color:var(--char,#26202e);background:#fff}
+.range-dates input[type=date]:focus{outline:none;border-color:var(--mag)}
+.range-dates .arrow{color:var(--mut,#6b6473);font-weight:700}
+.chart-legend{display:flex;gap:16px}
+.chart-legend .lg{display:inline-flex;align-items:center;gap:6px;font-size:.82rem;font-weight:600;color:var(--mut,#6b6473)}
+.chart-legend .lg::before{content:"";width:12px;height:12px;border-radius:3px}
+.chart-legend .lg.v::before{background:var(--mag)}
+.chart-legend .lg.w::before{background:var(--coral)}
+.chart{display:flex;align-items:flex-end;gap:3px;height:170px;margin-top:14px;overflow-x:auto;padding-bottom:4px}
+.chart .col{flex:1 0 8px;min-width:8px;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.chart .bars{display:flex;align-items:flex-end;justify-content:center;gap:2px;height:100%;width:100%}
+.chart .bar{width:46%;max-width:14px;border-radius:4px 4px 0 0;min-height:2px;transition:height .3s ease}
+.chart .bar.v{background:var(--mag)}
+.chart .bar.w{background:var(--coral)}
