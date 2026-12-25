@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import type { Content, Pkg, Extra } from "@/lib/types";
+import type { Content, Pkg, Extra, AdSettings, AdCampaign } from "@/lib/types";
 
 type Lead = { id: string; created_at: string; name: string; whatsapp: string; address: string; city: string; paket: string };
 
@@ -30,6 +30,7 @@ const IcList = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 const IcMap = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>);
 const IcCols = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="18" rx="1" /><rect x="14" y="3" width="7" height="18" rx="1" /></svg>);
 const IcUsers = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>);
+const IcAds = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M3 11v2a1 1 0 0 0 1 1h2l3.3 3.3a1 1 0 0 0 1.7-.7V7.4a1 1 0 0 0-1.7-.7L6 10H4a1 1 0 0 0-1 1z" /><path d="M15.5 8.5a4 4 0 0 1 0 7M18.5 5.5a8 8 0 0 1 0 13" /></svg>);
 
 const rupiah = (n: number) => "Rp" + (Number(n) || 0).toLocaleString("id-ID");
 const ICON_OPTS = [
@@ -39,7 +40,7 @@ const ICON_OPTS = [
 ];
 const selStyle: React.CSSProperties = { width: "100%", padding: "11px 12px", borderRadius: "12px", border: "1.5px solid #e7ddd5", background: "#fff", font: "inherit", color: "inherit" };
 
-type Panel = "home" | "hero" | "paket" | "konten" | "coverage" | "footer" | "leads" | "set";
+type Panel = "home" | "hero" | "paket" | "konten" | "coverage" | "footer" | "leads" | "ads" | "set";
 const TITLES: Record<Panel, [string, string]> = {
   home: ["Ringkasan", "Selamat datang kembali, Admin."],
   hero: ["Hero", "Slider, teks, widget & form pendaftaran."],
@@ -48,6 +49,7 @@ const TITLES: Record<Panel, [string, string]> = {
   coverage: ["Coverage & Kota", "Judul coverage + daftar kota."],
   footer: ["Footer", "Deskripsi, kolom tautan & copyright."],
   leads: ["Pendaftar / Leads", "Data pelanggan yang mengisi form."],
+  ads: ["Iklan & Ads", "Pixel/tag & kampanye — khusus master."],
   set: ["Pengaturan", "Nomor WhatsApp, promo & lainnya."],
 };
 
@@ -78,6 +80,7 @@ export default function AdminApp({ initial, email }: { initial: Content; email: 
   const [uploading, setUploading] = useState(false);
 
   const avatar = (email || "A").charAt(0).toUpperCase();
+  const isMaster = (email || "").trim().toLowerCase() === "master@hifi.com";
   const upd = (fn: (e: Extra) => void) => setExtra((prev) => { const c = structuredClone(prev); fn(c); return c; });
 
   const setPkg = (i: number, patch: Partial<Pkg>) =>
@@ -195,6 +198,89 @@ export default function AdminApp({ initial, email }: { initial: Content; email: 
     /* eslint-disable-next-line */
   }, [panel, range.from, range.to]);
 
+  // ===== Iklan & Ads (khusus master@hifi.com) =====
+  const [adSettings, setAdSettings] = useState<AdSettings>({ ga4_id: "", google_ads_id: "", google_ads_label: "", meta_pixel: "", gtm_id: "", tiktok_pixel: "" });
+  const [adSaving, setAdSaving] = useState(false);
+  const [campaigns, setCampaigns] = useState<AdCampaign[]>([]);
+  const [adsLoading, setAdsLoading] = useState(false);
+  const setAd = (patch: Partial<AdSettings>) => setAdSettings((p) => ({ ...p, ...patch }));
+
+  const loadAds = async () => {
+    setAdsLoading(true);
+    try {
+      const sb = createClient();
+      const [sRes, cRes] = await Promise.all([
+        sb.from("ad_settings").select("*").eq("id", 1).single(),
+        sb.from("ad_campaigns").select("*").order("created_at", { ascending: false }).limit(200),
+      ]);
+      if (sRes.data) setAdSettings({
+        ga4_id: sRes.data.ga4_id || "", google_ads_id: sRes.data.google_ads_id || "",
+        google_ads_label: sRes.data.google_ads_label || "", meta_pixel: sRes.data.meta_pixel || "",
+        gtm_id: sRes.data.gtm_id || "", tiktok_pixel: sRes.data.tiktok_pixel || "",
+      });
+      setCampaigns((cRes.data as AdCampaign[]) || []);
+    } catch { /* tabel belum dibuat / bukan master */ }
+    setAdsLoading(false);
+  };
+  useEffect(() => { if (panel === "ads" && isMaster) loadAds(); /* eslint-disable-next-line */ }, [panel]);
+
+  const saveAdSettings = async () => {
+    setAdSaving(true);
+    try {
+      const sb = createClient();
+      const { error } = await sb.from("ad_settings").upsert({ id: 1, ...adSettings });
+      if (error) showToast("Gagal: " + error.message);
+      else showToast("Pixel & tag tersimpan — tayang di situs");
+    } catch { showToast("Gagal menyimpan pixel & tag."); }
+    setAdSaving(false);
+  };
+  const addCampaign = async () => {
+    try {
+      const sb = createClient();
+      const { data, error } = await sb.from("ad_campaigns").insert({ name: "Kampanye baru", platform: "google", status: "draft" }).select().single();
+      if (error) { showToast("Gagal menambah: " + error.message); return; }
+      setCampaigns((prev) => [data as AdCampaign, ...prev]);
+      showToast("Kampanye ditambahkan");
+    } catch { showToast("Gagal menambah kampanye."); }
+  };
+  const setCamp = (i: number, patch: Partial<AdCampaign>) =>
+    setCampaigns((prev) => prev.map((c, idx) => (idx === i ? { ...c, ...patch } : c)));
+  const saveCampaign = async (i: number) => {
+    const c = campaigns[i];
+    try {
+      const sb = createClient();
+      const { error } = await sb.from("ad_campaigns").update({
+        platform: c.platform, name: c.name, status: c.status, objective: c.objective,
+        budget: Number(c.budget) || 0, spend: Number(c.spend) || 0,
+        start_date: c.start_date || null, end_date: c.end_date || null,
+        landing_url: c.landing_url, utm_source: c.utm_source, utm_medium: c.utm_medium,
+        utm_campaign: c.utm_campaign, utm_content: c.utm_content, notes: c.notes,
+      }).eq("id", c.id);
+      if (error) showToast("Gagal: " + error.message);
+      else showToast("Kampanye tersimpan");
+    } catch { showToast("Gagal menyimpan kampanye."); }
+  };
+  const delCampaign = async (i: number) => {
+    const c = campaigns[i];
+    try {
+      const sb = createClient();
+      await sb.from("ad_campaigns").delete().eq("id", c.id);
+      setCampaigns((prev) => prev.filter((_, idx) => idx !== i));
+      showToast("Kampanye dihapus");
+    } catch { showToast("Gagal menghapus."); }
+  };
+  const utmUrl = (c: AdCampaign) => {
+    const base = (c.landing_url || "").trim() || "https://www.internetbandung.com";
+    const p = new URLSearchParams();
+    if (c.utm_source) p.set("utm_source", c.utm_source);
+    if (c.utm_medium) p.set("utm_medium", c.utm_medium);
+    if (c.utm_campaign) p.set("utm_campaign", c.utm_campaign);
+    if (c.utm_content) p.set("utm_content", c.utm_content);
+    const qs = p.toString();
+    return qs ? base + (base.includes("?") ? "&" : "?") + qs : base;
+  };
+  const copyText = (txt: string) => { try { navigator.clipboard?.writeText(txt); showToast("Disalin ke clipboard"); } catch { showToast("Gagal menyalin"); } };
+
   const publish = async () => {
     setSaving(true);
     const supabase = createClient();
@@ -250,6 +336,7 @@ export default function AdminApp({ initial, email }: { initial: Content; email: 
           {navItem("coverage", <IcMap />, "Coverage & Kota")}
           {navItem("footer", <IcCols />, "Footer")}
           {navItem("leads", <IcUsers />, "Pendaftar")}
+          {isMaster && navItem("ads", <IcAds />, "Iklan & Ads")}
           {navItem("set", <IcGear />, "Pengaturan")}
           <div className="side-foot">
             <a className="nav-item" href="/" target="_blank"><IcExternal />Lihat situs</a>
@@ -713,6 +800,84 @@ export default function AdminApp({ initial, email }: { initial: Content; email: 
             )}
 
             {/* SETTINGS */}
+            {/* IKLAN & ADS — khusus master */}
+            {panel === "ads" && isMaster && (
+              <div className="panel active">
+                <div className="banner"><IcInfo /> Modul <b>Iklan &amp; Ads</b> hanya untuk akun <b>master@hifi.com</b>. Admin biasa tidak melihat menu ini.</div>
+
+                <div className="box" style={{ maxWidth: "720px" }}>
+                  <h2>Pixel &amp; Tag pelacakan</h2>
+                  <div className="hint">Kode di bawah otomatis terpasang di seluruh halaman situs setelah disimpan. Kosongkan kolom untuk menonaktifkan salah satunya.</div>
+                  <div className="two">
+                    <div className="field"><label>Google Analytics 4</label><input value={adSettings.ga4_id} onChange={(e) => setAd({ ga4_id: e.target.value })} placeholder="G-XXXXXXXXXX" /></div>
+                    <div className="field"><label>Google Ads ID</label><input value={adSettings.google_ads_id} onChange={(e) => setAd({ google_ads_id: e.target.value })} placeholder="AW-XXXXXXXXX" /></div>
+                  </div>
+                  <div className="two">
+                    <div className="field"><label>Label konversi Google Ads (opsional)</label><input value={adSettings.google_ads_label} onChange={(e) => setAd({ google_ads_label: e.target.value })} placeholder="AbC-D_efG" /></div>
+                    <div className="field"><label>Meta / Facebook Pixel ID</label><input value={adSettings.meta_pixel} onChange={(e) => setAd({ meta_pixel: e.target.value })} placeholder="1234567890123456" /></div>
+                  </div>
+                  <div className="two">
+                    <div className="field"><label>Google Tag Manager</label><input value={adSettings.gtm_id} onChange={(e) => setAd({ gtm_id: e.target.value })} placeholder="GTM-XXXXXXX" /></div>
+                    <div className="field"><label>TikTok Pixel ID</label><input value={adSettings.tiktok_pixel} onChange={(e) => setAd({ tiktok_pixel: e.target.value })} placeholder="CXXXXXXXXXXXXXXXXXX" /></div>
+                  </div>
+                  <button className="btn btn-primary" onClick={saveAdSettings} disabled={adSaving}>{adSaving ? "Menyimpan…" : "Simpan pixel & tag"}</button>
+                </div>
+
+                <div className="box" style={{ marginTop: "18px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                    <h2 style={{ margin: 0 }}>Kampanye iklan ({campaigns.length})</h2>
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button className="btn btn-soft" onClick={loadAds} disabled={adsLoading}>{adsLoading ? "Memuat…" : "⟳ Muat ulang"}</button>
+                      <button className="btn btn-primary" onClick={addCampaign}>+ Tambah kampanye</button>
+                    </div>
+                  </div>
+                  <div className="hint">Catat kampanye Google / Meta / TikTok / lainnya: budget, status, jadwal, dan link UTM siap pakai untuk pelacakan.</div>
+                  {campaigns.length === 0 ? (
+                    <p style={{ color: "#8a8290", padding: "16px 0", margin: 0 }}>{adsLoading ? "Memuat…" : "Belum ada kampanye. Klik \u201c+ Tambah kampanye\u201d. Pastikan tabel ad_campaigns sudah dibuat (lihat migration-ads.sql)."}</p>
+                  ) : campaigns.map((c, i) => (
+                    <div className="camp" key={c.id}>
+                      <div className="two">
+                        <div className="field"><label>Nama kampanye</label><input value={c.name} onChange={(e) => setCamp(i, { name: e.target.value })} /></div>
+                        <div className="field"><label>Platform</label>
+                          <select style={selStyle} value={c.platform} onChange={(e) => setCamp(i, { platform: e.target.value })}>
+                            <option value="google">Google Ads</option><option value="meta">Meta (FB/IG)</option><option value="tiktok">TikTok</option><option value="lainnya">Lainnya</option>
+                          </select></div>
+                      </div>
+                      <div className="three">
+                        <div className="field"><label>Status</label>
+                          <select style={selStyle} value={c.status} onChange={(e) => setCamp(i, { status: e.target.value })}>
+                            <option value="draft">Draft</option><option value="aktif">Aktif</option><option value="jeda">Jeda</option><option value="selesai">Selesai</option>
+                          </select></div>
+                        <div className="field"><label>Budget (Rp)</label><input type="number" value={c.budget} onChange={(e) => setCamp(i, { budget: Number(e.target.value) || 0 })} /></div>
+                        <div className="field"><label>Terpakai (Rp)</label><input type="number" value={c.spend} onChange={(e) => setCamp(i, { spend: Number(e.target.value) || 0 })} /></div>
+                      </div>
+                      <div className="three">
+                        <div className="field"><label>Mulai</label><input type="date" value={c.start_date || ""} onChange={(e) => setCamp(i, { start_date: e.target.value })} /></div>
+                        <div className="field"><label>Selesai</label><input type="date" value={c.end_date || ""} onChange={(e) => setCamp(i, { end_date: e.target.value })} /></div>
+                        <div className="field"><label>Objective</label><input value={c.objective} onChange={(e) => setCamp(i, { objective: e.target.value })} placeholder="mis. Leads / Traffic" /></div>
+                      </div>
+                      <div className="field"><label>Landing URL</label><input value={c.landing_url} onChange={(e) => setCamp(i, { landing_url: e.target.value })} /></div>
+                      <div className="three">
+                        <div className="field"><label>utm_source</label><input value={c.utm_source} onChange={(e) => setCamp(i, { utm_source: e.target.value })} placeholder="google" /></div>
+                        <div className="field"><label>utm_medium</label><input value={c.utm_medium} onChange={(e) => setCamp(i, { utm_medium: e.target.value })} placeholder="cpc" /></div>
+                        <div className="field"><label>utm_campaign</label><input value={c.utm_campaign} onChange={(e) => setCamp(i, { utm_campaign: e.target.value })} placeholder="promo-desember" /></div>
+                      </div>
+                      <div className="field"><label>Link UTM (tempel di iklan)</label>
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          <input readOnly value={utmUrl(c)} style={{ flex: 1 }} />
+                          <button className="btn btn-soft" onClick={() => copyText(utmUrl(c))}>Salin</button>
+                        </div></div>
+                      <div className="field"><label>Catatan</label><textarea rows={2} value={c.notes} onChange={(e) => setCamp(i, { notes: e.target.value })} /></div>
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        <button className="btn btn-primary" onClick={() => saveCampaign(i)}>Simpan kampanye</button>
+                        <button className="btn btn-danger" onClick={() => delCampaign(i)}>Hapus</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {panel === "set" && (
               <div className="panel active">
                 <div className="box" style={{ maxWidth: "560px" }}>

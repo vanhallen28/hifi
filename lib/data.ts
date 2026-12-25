@@ -1,6 +1,33 @@
 import { createClient } from "@supabase/supabase-js";
 import { DEFAULT_CONTENT } from "./defaults";
-import type { Content, Extra } from "./types";
+import type { Content, Extra, AdSettings } from "./types";
+
+const DEFAULT_ADS: AdSettings = {
+  ga4_id: "G-MGTZHHGK36", google_ads_id: "", google_ads_label: "",
+  meta_pixel: "", gtm_id: "", tiktok_pixel: "",
+};
+
+// Dibaca publik agar pixel/tag terpasang di situs (RLS: select untuk semua).
+export async function getAdSettings(): Promise<AdSettings> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return DEFAULT_ADS;
+  try {
+    const sb = createClient(url, key);
+    const { data } = await sb.from("ad_settings").select("*").eq("id", 1).single();
+    if (!data) return DEFAULT_ADS;
+    return {
+      ga4_id: data.ga4_id || "",
+      google_ads_id: data.google_ads_id || "",
+      google_ads_label: data.google_ads_label || "",
+      meta_pixel: data.meta_pixel || "",
+      gtm_id: data.gtm_id || "",
+      tiktok_pixel: data.tiktok_pixel || "",
+    };
+  } catch {
+    return DEFAULT_ADS;
+  }
+}
 
 type HeroRow = { badge: string; headline: string; highlight: string; subheadline: string; cta_label: string };
 type PkgRow = { name: string; speed: string; is_popular: boolean; price_1: number; price_6: number; price_12: number; features: string[] | null };

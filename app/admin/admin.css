@@ -65,6 +65,10 @@ a{color:inherit;text-decoration:none}
 .box h2{font-size:1.05rem;font-weight:800;margin-bottom:4px}
 .box .hint{font-size:.85rem;color:var(--mut);margin-bottom:18px}
 .two{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.camp{border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;margin-top:14px;background:#fdfbfd}
+.camp .field{margin-bottom:12px}
+@media(max-width:720px){.two,.three{grid-template-columns:1fr}}
 .switch{display:flex;align-items:center;gap:10px;font-weight:600;font-size:.92rem;cursor:pointer;user-select:none}
 .switch input{display:none}
 .track{width:44px;height:26px;border-radius:999px;background:#e4dbe2;position:relative;transition:.2s;flex-shrink:0}

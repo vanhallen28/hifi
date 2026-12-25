@@ -35,3 +35,31 @@ export type Extra = {
 };
 
 export type Content = { hero: Hero; packages: Pkg[]; settings: Settings; extra: Extra };
+
+// ===== Iklan & Ads (modul master) =====
+export type AdSettings = {
+  ga4_id: string;
+  google_ads_id: string;
+  google_ads_label: string;
+  meta_pixel: string;
+  gtm_id: string;
+  tiktok_pixel: string;
+};
+export type AdCampaign = {
+  id: string;
+  created_at?: string;
+  platform: string;   // google | meta | tiktok | lainnya
+  name: string;
+  status: string;     // draft | aktif | jeda | selesai
+  objective: string;
+  budget: number;
+  spend: number;
+  start_date: string | null;
+  end_date: string | null;
+  landing_url: string;
+  utm_source: string;
+  utm_medium: string;
+  utm_campaign: string;
+  utm_content: string;
+  notes: string;
+};

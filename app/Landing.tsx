@@ -99,7 +99,10 @@ export default function Landing({ content: initialContent }: { content: Content 
       if (typeof window === "undefined") return;
       if (sessionStorage.getItem("hifi_visited")) return;
       sessionStorage.setItem("hifi_visited", "1");
-      createClient().from("events").insert({ type: "visit", path: window.location.pathname }).then(() => {}, () => {});
+      // Tangkap UTM dari iklan (dipakai modul Iklan & Ads untuk lihat sumber kunjungan)
+      const sp = new URLSearchParams(window.location.search);
+      const utm = sp.get("utm_source") || sp.get("utm_campaign");
+      createClient().from("events").insert({ type: "visit", path: window.location.pathname, ...(utm ? { utm } : {}) }).then(() => {}, () => {});
     } catch { /* abaikan */ }
   }, []);
 
